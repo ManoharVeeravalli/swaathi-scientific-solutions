@@ -47,7 +47,7 @@ jobs:
         with:
           terraform_version: 1.9.8
 
-      - name: Terraform init, validate, and apply
+      - name: Terraform init, validate, and targeted apply
         working-directory: ${{ env.TF_WORKING_DIR }}
         env:
           TF_IN_AUTOMATION: "true"
@@ -62,5 +62,8 @@ jobs:
         run: |
           terraform init -input=false
           terraform validate
-          terraform apply -input=false -auto-approve
+          terraform apply -input=false -auto-approve \
+            -target=terraform_data.docker_image \
+            -target=google_cloud_run_v2_service.site \
+            -target=google_cloud_run_v2_service_iam_member.public_invoker
 
