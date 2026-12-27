@@ -1,0 +1,6 @@
+project_id    = "ramabhadran-gcp"
+region        = "asia-south1"
+service_name  = "swaathi-scientific-solutions"
+github_owner  = "your-github-username-or-org"
+github_repo   = "swaathi-scientific-solutions"
+github_branch = "refs/heads/main"

@@ -1,0 +1,44 @@
+# OS & editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Archives & local transfer artifacts
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+.cache/
+tmp/
+
+# Secrets & local env overrides
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*-key.json
+credentials.json
+
+# Terraform
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/crash.log
+terraform/override.tf
+terraform/override.tf.json
+terraform/*_override.tf
+terraform/*_override.tf.json
