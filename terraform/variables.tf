@@ -1,92 +1,91 @@
 variable "project_id" {
   type        = string
-  description = "GCP Project ID"
+  description = "GCP project ID"
 }
 
 variable "region" {
   type        = string
   default     = "asia-south1"
-  description = "Cloud Run and Artifact Registry region"
+  description = "GCP region for Cloud Run and Artifact Registry"
 }
 
 variable "service_name" {
   type        = string
-  default     = "swaathi-scientific-solutions"
-  description = "Cloud Run service and Artifact Registry repository name"
-}
-
-variable "runtime_sa_account_id" {
-  type        = string
-  default     = "swaathi-sci-run-sa"
-  description = "Service account ID for Cloud Run runtime (max 30 chars)"
-}
-
-variable "deployer_sa_account_id" {
-  type        = string
-  default     = "swaathi-sci-gha-sa"
-  description = "Service account ID for GitHub Actions deployer (max 30 chars)"
-}
-
-variable "wif_pool_id" {
-  type        = string
-  default     = "github-pool-swaathi"
-  description = "Workload Identity Pool ID for GitHub Actions"
-}
-
-variable "wif_provider_id" {
-  type        = string
-  default     = "github-oidc"
-  description = "Workload Identity Provider ID for GitHub OIDC"
+  description = "Cloud Run service name and Artifact Registry repo ID"
 }
 
 variable "github_owner" {
   type        = string
-  description = "GitHub username or organization owning the repository"
+  description = "GitHub username or organization"
 }
 
 variable "github_repo" {
   type        = string
-  description = "GitHub repository name (without owner)"
+  description = "GitHub repository name"
 }
 
 variable "github_branch" {
   type        = string
   default     = "refs/heads/main"
-  description = "Git ref permitted to authenticate via WIF"
+  description = "Git ref allowed to authenticate via WIF"
+}
+
+variable "wif_pool_id" {
+  type        = string
+  default     = "github-pool-swaathi"
+  description = "Workload Identity Pool ID"
+}
+
+variable "wif_pool_display_name" {
+  type        = string
+  default     = "GitHub Actions Swaathi"
+  description = "Workload Identity Pool display name (max 32 chars)"
+}
+
+variable "wif_provider_id" {
+  type        = string
+  default     = "github-oidc"
+  description = "Workload Identity Provider ID"
+}
+
+variable "deployer_sa_id" {
+  type        = string
+  default     = "swaathi-sci-gha-sa"
+  description = "Service account ID for GitHub Actions deployer"
+}
+
+variable "runtime_sa_id" {
+  type        = string
+  default     = "swaathi-sci-run-sa"
+  description = "Service account ID for Cloud Run runtime"
+}
+
+variable "container_memory" {
+  type        = string
+  default     = "256Mi"
+  description = "Cloud Run container memory limit"
+}
+
+variable "cpu_idle" {
+  type        = bool
+  default     = true
+  description = "Throttle CPU when not handling requests (required for memory < 512Mi)"
 }
 
 variable "disable_apis_on_destroy" {
   type        = bool
-  default     = true
-  description = "Attempt to disable APIs managed by this stack during terraform destroy"
+  default     = false
+  description = "Whether to disable project APIs on terraform destroy"
 }
 
-variable "initial_image" {
+variable "image_tag" {
   type        = string
-  default     = "us-docker.pkg.dev/cloudrun/container/hello"
-  description = "Initial container image before GitHub Actions pushes the first build"
+  default     = "latest"
+  description = "Docker image tag to build, push, and deploy"
 }
 
-variable "min_instances" {
-  type        = number
-  default     = 0
-  description = "Minimum Cloud Run instances"
-}
-
-variable "max_instances" {
-  type        = number
-  default     = 2
-  description = "Maximum Cloud Run instances"
-}
-
-variable "memory_limit" {
+variable "credentials_file" {
   type        = string
-  default     = "256Mi"
-  description = "Container memory limit"
-}
-
-variable "cpu_limit" {
-  type        = string
-  default     = "1"
-  description = "Container CPU limit"
+  default     = ""
+  description = "Optional path to WIF/GCP credentials JSON for Docker registry login"
 }
