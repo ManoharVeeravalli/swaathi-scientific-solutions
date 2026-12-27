@@ -1,15 +1,15 @@
-project_id              = "ramabhadran-gcp"
-region                  = "asia-south1"
-service_name            = "swaathi-scientific-solutions"
-github_owner            = "ManoharVeeravalli"
-github_repo             = "swaathi-scientific-solutions"
-github_branch           = "refs/heads/main"
-wif_pool_id             = "github-pool-swaathi"
-wif_pool_display_name   = "GitHub Actions Swaathi"
-wif_provider_id         = "github-oidc"
-deployer_sa_id          = "swaathi-sci-gha-sa"
-runtime_sa_id           = "swaathi-sci-run-sa"
-container_memory        = "256Mi"
-cpu_idle                = true
-disable_apis_on_destroy = false
-image_tag               = "latest"
+project_id = "ramabhadran-sandbox"
+region     = "asia-south1"
+
+repository_id   = "swaathi-scientific-solutions"
+image_name      = "swaathi-scientific-solutions-crun"
+image_tag       = "latest"
+app_context_dir = ".."
+always_rebuild  = true
+
+service_name          = "swaathi-scientific-solutions-crun"
+service_account_id    = "swaathi-sci-crun-sa"
+allow_unauthenticated = true
+
+max_instance_count  = 3
+keep_image_versions = 3

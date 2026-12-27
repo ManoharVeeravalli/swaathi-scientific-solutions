@@ -1,164 +1,204 @@
+terraform {
+  required_version = ">= 1.6.0"
+
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = ">= 6.0.0"
+    }
+  }
+}
+
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+
+variable "project_id" {
+  type        = string
+  description = "GCP project ID"
+  default     = "ramabhadran-sandbox"
+}
+
+variable "region" {
+  type        = string
+  description = "GCP region for Artifact Registry and Cloud Run"
+  default     = "asia-south1"
+}
+
+variable "repository_id" {
+  type        = string
+  description = "Artifact Registry Docker repository name"
+  default     = "swaathi-scientific-solutions"
+}
+
+variable "image_name" {
+  type        = string
+  description = "Container image name inside Artifact Registry"
+  default     = "swaathi-scientific-solutions-crun"
+}
+
+variable "image_tag" {
+  type        = string
+  description = "Tag applied during gcloud builds submit and referenced by Cloud Run"
+  default     = "latest"
+}
+
+variable "app_context_dir" {
+  type        = string
+  description = "Path from the Terraform working directory to the Dockerfile build context"
+  default     = ".."
+}
+
+variable "always_rebuild" {
+  type        = bool
+  description = "If true, forces gcloud builds submit on every terraform apply"
+  default     = true
+}
+
+variable "service_name" {
+  type        = string
+  description = "Cloud Run service name"
+  default     = "swaathi-scientific-solutions-crun"
+}
+
+variable "service_account_id" {
+  type        = string
+  description = "Dedicated Cloud Run runtime service account ID (6-30 chars)"
+  default     = "swaathi-sci-crun-sa"
+}
+
+variable "allow_unauthenticated" {
+  type        = bool
+  description = "Set to true for a public static website"
+  default     = true
+}
+
+variable "max_instance_count" {
+  type        = number
+  description = "Upper autoscaling cap to protect against runaway billing"
+  default     = 3
+}
+
+variable "keep_image_versions" {
+  type        = number
+  description = "Number of most recent image versions to retain in Artifact Registry"
+  default     = 3
+}
+
 locals {
-  apis = toset([
-    "serviceusage.googleapis.com",
+  required_apis = [
     "run.googleapis.com",
     "artifactregistry.googleapis.com",
+    "cloudbuild.googleapis.com",
     "iam.googleapis.com",
-    "iamcredentials.googleapis.com",
-    "sts.googleapis.com",
-  ])
+  ]
 
-  repo_url  = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.site.repository_id}"
-  image_uri = "${local.repo_url}/${var.service_name}:${var.image_tag}"
+  repo_base = "${var.region}-docker.pkg.dev/${var.project_id}/${var.repository_id}"
+  image_uri = "${local.repo_base}/${var.image_name}:${var.image_tag}"
 
-  public_files = fileset("${path.module}/../public", "**")
-  public_hash = sha256(join("", [
-    for f in local.public_files : filesha256("${path.module}/../public/${f}")
+  context_files = fileset(var.app_context_dir, "{Dockerfile,nginx.conf,public/**}")
+  context_hash = sha256(join("", [
+    for f in sort(tolist(local.context_files)) : filesha256("${var.app_context_dir}/${f}")
   ]))
 }
 
-resource "google_project_service" "apis" {
-  for_each = local.apis
+resource "google_project_service" "enabled" {
+  for_each = toset(local.required_apis)
 
-  project                    = var.project_id
-  service                    = each.key
-  disable_on_destroy         = var.disable_apis_on_destroy
-  disable_dependent_services = true
+  project            = var.project_id
+  service            = each.value
+  disable_on_destroy = false
 }
 
-resource "google_artifact_registry_repository" "site" {
-  project       = var.project_id
-  location      = var.region
-  repository_id = var.service_name
-  description   = "Container images for ${var.service_name}"
-  format        = "DOCKER"
-
-  depends_on = [google_project_service.apis["artifactregistry.googleapis.com"]]
-}
-
-resource "google_service_account" "deployer_sa" {
-  project      = var.project_id
-  account_id   = var.deployer_sa_id
-  display_name = "GitHub Actions Deployer SA (${var.service_name})"
-
-  depends_on = [google_project_service.apis["iam.googleapis.com"]]
-}
-
-resource "google_service_account" "runtime_sa" {
-  project      = var.project_id
-  account_id   = var.runtime_sa_id
+resource "google_service_account" "cloud_run_runtime" {
+  account_id   = var.service_account_id
   display_name = "Cloud Run Runtime SA (${var.service_name})"
+  project      = var.project_id
 
-  depends_on = [google_project_service.apis["iam.googleapis.com"]]
+  depends_on = [google_project_service.enabled]
 }
 
-resource "google_iam_workload_identity_pool" "github" {
-  project                   = var.project_id
-  workload_identity_pool_id = var.wif_pool_id
-  display_name              = var.wif_pool_display_name
-  description               = "OIDC pool for ${var.github_owner}/${var.github_repo}"
-
-  depends_on = [
-    google_project_service.apis["iam.googleapis.com"],
-    google_project_service.apis["iamcredentials.googleapis.com"],
-    google_project_service.apis["sts.googleapis.com"],
-  ]
+resource "google_project_iam_member" "cloud_run_log_writer" {
+  project = var.project_id
+  role    = "roles/logging.logWriter"
+  member  = "serviceAccount:${google_service_account.cloud_run_runtime.email}"
 }
 
-resource "google_iam_workload_identity_pool_provider" "github" {
-  project                            = var.project_id
-  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
-  workload_identity_pool_provider_id = var.wif_provider_id
-  display_name                       = "GitHub OIDC Provider"
+resource "google_artifact_registry_repository" "docker_repo" {
+  location      = var.region
+  repository_id = var.repository_id
+  description   = "Docker images for ${var.service_name} (auto-pruned for minimal storage cost)"
+  format        = "DOCKER"
+  project       = var.project_id
 
-  attribute_mapping = {
-    "google.subject"       = "assertion.sub"
-    "attribute.actor"      = "assertion.actor"
-    "attribute.repository" = "assertion.repository"
-    "attribute.ref"        = "assertion.ref"
+  cleanup_policy_dry_run = false
+
+  cleanup_policies {
+    id     = "keep-most-recent"
+    action = "KEEP"
+
+    most_recent_versions {
+      keep_count = var.keep_image_versions
+    }
   }
 
-  attribute_condition = "assertion.repository == '${var.github_owner}/${var.github_repo}' && assertion.ref == '${var.github_branch}'"
+  cleanup_policies {
+    id     = "delete-untagged-after-1d"
+    action = "DELETE"
 
-  oidc {
-    issuer_uri = "https://token.actions.githubusercontent.com"
+    condition {
+      tag_state  = "UNTAGGED"
+      older_than = "86400s"
+    }
   }
+
+  cleanup_policies {
+    id     = "delete-old-tagged-after-14d"
+    action = "DELETE"
+
+    condition {
+      tag_state  = "TAGGED"
+      older_than = "1209600s"
+    }
+  }
+
+  depends_on = [google_project_service.enabled]
 }
 
-resource "google_service_account_iam_member" "wif_binding" {
-  service_account_id = google_service_account.deployer_sa.name
-  role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${var.github_owner}/${var.github_repo}"
-}
-
-resource "google_service_account_iam_member" "deployer_acts_as_runtime" {
-  service_account_id = google_service_account.runtime_sa.name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${google_service_account.deployer_sa.email}"
-}
-
-resource "google_project_iam_member" "deployer_ar_writer" {
-  project = var.project_id
-  role    = "roles/artifactregistry.writer"
-  member  = "serviceAccount:${google_service_account.deployer_sa.email}"
-}
-
-resource "google_project_iam_member" "deployer_run_admin" {
-  project = var.project_id
-  role    = "roles/run.admin"
-  member  = "serviceAccount:${google_service_account.deployer_sa.email}"
-}
-
-resource "terraform_data" "docker_image" {
+resource "terraform_data" "build_image" {
   triggers_replace = [
-    var.image_tag,
-    local.public_hash,
-    filesha256("${path.module}/../Dockerfile"),
-    filesha256("${path.module}/../nginx.conf"),
+    local.context_hash,
+    var.image_uri,
+    var.always_rebuild ? timestamp() : "static",
   ]
 
   provisioner "local-exec" {
-    working_dir = "${path.module}/.."
-    interpreter = ["/bin/bash", "-c"]
-    command     = <<-EOT
-      set -euo pipefail
-      if [ -n "${var.credentials_file}" ] && [ -f "${var.credentials_file}" ]; then
-        TOKEN=$(python3 -c '
-import json, sys, urllib.request, urllib.parse
-with open(sys.argv[1]) as f:
-    cfg = json.load(f)
-# If a service account impersonation credential config is used, exchange via STS/IAM or gcloud-free token helper
-if "service_account_impersonation_url" in cfg:
-    raise SystemExit("Use OAuth access token env or pre-logged-in docker config")
-' "${var.credentials_file}" 2>/dev/null || true)
-      fi
-      if [ -n "$${GOOGLE_OAUTH_ACCESS_TOKEN:-}" ]; then
-        echo "$${GOOGLE_OAUTH_ACCESS_TOKEN}" | docker login -u oauth2accesstoken --password-stdin "${var.region}-docker.pkg.dev"
-      fi
-      docker build -t "${local.image_uri}" .
-      docker push "${local.image_uri}"
-    EOT
+    command = "gcloud builds submit \"${var.app_context_dir}\" --project=\"${var.project_id}\" --region=\"${var.region}\" --tag=\"${local.image_uri}\""
   }
 
   depends_on = [
-    google_artifact_registry_repository.site,
-    google_project_iam_member.deployer_ar_writer,
+    google_project_service.enabled,
+    google_artifact_registry_repository.docker_repo,
   ]
 }
 
-resource "google_cloud_run_v2_service" "site" {
-  project  = var.project_id
-  name     = var.service_name
-  location = var.region
-  ingress  = "INGRESS_TRAFFIC_ALL"
+resource "google_cloud_run_v2_service" "web" {
+  name                = var.service_name
+  location            = var.region
+  project             = var.project_id
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
 
   template {
-    service_account = google_service_account.runtime_sa.email
+    service_account = google_service_account.cloud_run_runtime.email
 
     scaling {
       min_instance_count = 0
-      max_instance_count = 2
+      max_instance_count = var.max_instance_count
     }
+
+    max_instance_request_concurrency = 80
 
     containers {
       image = local.image_uri
@@ -170,25 +210,50 @@ resource "google_cloud_run_v2_service" "site" {
       resources {
         limits = {
           cpu    = "1"
-          memory = var.container_memory
+          memory = "256Mi"
         }
-        cpu_idle = var.cpu_idle
+        cpu_idle          = true
+        startup_cpu_boost = false
       }
     }
   }
 
   depends_on = [
-    google_project_service.apis["run.googleapis.com"],
-    google_service_account_iam_member.deployer_acts_as_runtime,
-    google_project_iam_member.deployer_run_admin,
-    terraform_data.docker_image,
+    google_project_service.enabled,
+    google_artifact_registry_repository.docker_repo,
+    google_service_account.cloud_run_runtime,
+    terraform_data.build_image,
   ]
+
+  lifecycle {
+    replace_triggered_by = [
+      terraform_data.build_image,
+    ]
+    ignore_changes = [
+      client,
+      client_version,
+    ]
+  }
 }
 
 resource "google_cloud_run_v2_service_iam_member" "public_invoker" {
+  count = var.allow_unauthenticated ? 1 : 0
+
   project  = var.project_id
-  location = google_cloud_run_v2_service.site.location
-  name     = google_cloud_run_v2_service.site.name
+  location = var.region
+  name     = google_cloud_run_v2_service.web.name
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+output "service_url" {
+  value = google_cloud_run_v2_service.web.uri
+}
+
+output "runtime_service_account" {
+  value = google_service_account.cloud_run_runtime.email
+}
+
+output "artifact_registry_repo" {
+  value = local.repo_base
 }
