@@ -97,7 +97,11 @@ locals {
   repo_base = "${var.region}-docker.pkg.dev/${var.project_id}/${var.repository_id}"
   image_uri = "${local.repo_base}/${var.image_name}:${var.image_tag}"
 
-  context_files = fileset(var.app_context_dir, "{Dockerfile,nginx.conf,public/**}")
+  context_files = setunion(
+    fileset(var.app_context_dir, "Dockerfile"),
+    fileset(var.app_context_dir, "nginx.conf"),
+    fileset(var.app_context_dir, "public/**"),
+  )
   context_hash = sha256(join("", [
     for f in sort(tolist(local.context_files)) : filesha256("${var.app_context_dir}/${f}")
   ]))
@@ -169,7 +173,7 @@ resource "google_artifact_registry_repository" "docker_repo" {
 resource "terraform_data" "build_image" {
   triggers_replace = [
     local.context_hash,
-    var.image_uri,
+    local.image_uri,
     var.always_rebuild ? timestamp() : "static",
   ]
 
